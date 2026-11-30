@@ -16,7 +16,7 @@ COLORS = {
     'missing': 'F8D7DA',       # червоний недостача
     'not_found': 'F5C6CB',     # червоний не знайдено
     'not_scanned': 'FFF3CD',   # жовтий
-    'not_min': 'FFE0B2',       # помаранчевий
+    'not_min': '9B1B30',       # яскраве бордо (не найменший)
     'multiple_sizes': 'FF1744',  # яскраво-червоний
     'stats': 'EDF2F4',
     'white': 'FFFFFF',
@@ -439,7 +439,7 @@ def generate_showcase_excel(results, inventory_data, showcase_data, category_ua)
             idx + 2,
             4,
             row['type'],
-            white_font=(row['type'] == 'multiple_sizes'),
+            white_font=(row['type'] in {'multiple_sizes', 'not_min'}),
         )
 
     data_end = max(1, len(rows) + 1)
@@ -453,7 +453,7 @@ def generate_showcase_excel(results, inventory_data, showcase_data, category_ua)
 
     _append_stats_block(ws, stats, [
         f'🟥 Кілька розмірів одного товару: {multiple_count}',
-        f'🟧 Не найменший розмір: {not_min_count}',
+        f'🟥 Не найменший розмір (бордо): {not_min_count}',
         f'🟩 OK: {ok_count}',
         'На вітрині має бути один найменший розмір з таблиці.',
         'Колонка «Відскановано» — що в CSV; «Найменший розмір» — з Google таблиці.',
