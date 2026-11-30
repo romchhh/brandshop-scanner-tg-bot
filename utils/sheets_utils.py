@@ -275,7 +275,12 @@ def check_showcase_min_sizes(client, inventory_data):
             if not sheet_art_data:
                 continue
 
-            sheet_sizes_raw = sheet_art_data.get('sizes', {}) if isinstance(sheet_art_data, dict) else {}
+            # Для вітрини беремо all_sizes (зал+склад+брак), щоб мін. розмір
+            # бачив усе з комірки; fallback на sizes (переоблік).
+            if isinstance(sheet_art_data, dict):
+                sheet_sizes_raw = sheet_art_data.get('all_sizes') or sheet_art_data.get('sizes') or {}
+            else:
+                sheet_sizes_raw = sheet_art_data or {}
             sheet_sizes = []
             for size_key, qty in sheet_sizes_raw.items():
                 if not size_key or not qty:
@@ -792,47 +797,103 @@ def _extract_size_token(token: str) -> str | None:
     if not raw or raw in {'(', ')', '-'}:
         return None
     lower = raw.lower().replace(' ', '')
-    if lower in {'склад', '-склад', 'брак', 'скдад'} or 'склад' in lower and not re.search(r'\d|[smlxl]', lower):
+    if lower in {'склад', '-склад', 'брак', 'скдад'} or (
+        'склад' in lower and not re.search(r'\d|[smlxl]', lower)
+    ):
         return None
     match = _SIZE_FIND_RE.search(raw)
     if not match:
         return None
-    # не беремо випадковий розмір із середини службового слова
     return _normalize_found_size(match.group(1))
 
 
-def _parse_sizes_with_qty(row_size):
-    """
-    Парсить рядок розмірів з Google-таблиці.
-    Підтримує:
-      'M,-2, L,' → {M:2, L:1}
-      '40, 41, 42, 45'
-      '45, (,42/брак/склад)' → {45:1, 42:1}
-      '(40,-склад)' → {40:1}
-      '(40/ -2 41/ 42/ 44/брак, 42/брак, 45/ -склад)' → усі розміри
-      '(, 40, 42, 45, -склад) (41/брак)' → {40,42,45,41}
-    """
-    text = str(row_size or '')
-    if not text.strip() or text.strip() == '-':
-        return {}
-
-    result = {}
+def _parse_sizes_in_segment(segment: str) -> list[tuple[str, int, bool]]:
+    """Повертає [(size, qty, is_brak), ...] з фрагмента комірки."""
+    text = str(segment or '')
     matches = list(_SIZE_FIND_RE.finditer(text))
+    items = []
     for i, match in enumerate(matches):
         size = _normalize_found_size(match.group(1))
         if not size:
             continue
-
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         between = text[match.end():end]
         qty = 1
         qty_match = _QTY_AFTER_RE.search(between)
         if qty_match:
             qty = int(qty_match.group(1))
+        is_brak = bool(re.search(r'брак', between[:24], re.IGNORECASE))
+        items.append((size, qty, is_brak))
+    return items
 
-        _add_size_qty(result, size, qty)
 
-    return result
+def _split_floor_and_inner(row_size: str) -> list[tuple[str, str]]:
+    """Ділить комірку на зони: floor (зал) і inner (дужки = склад/брак)."""
+    text = str(row_size or '')
+    parts: list[tuple[str, str]] = []
+    pos = 0
+    for match in re.finditer(r'\(([^)]*)\)', text):
+        before = text[pos:match.start()]
+        if before.strip():
+            parts.append((before, 'floor'))
+        parts.append((match.group(1), 'inner'))
+        pos = match.end()
+    tail = text[pos:]
+    if tail.strip():
+        parts.append((tail, 'floor'))
+    if not parts and text.strip():
+        parts.append((text, 'floor'))
+    return parts
+
+
+def _parse_size_cell(row_size: str) -> dict:
+    """
+    Парсить комірку розмірів з розділенням зал / склад / брак.
+
+    Приклади:
+      '45, (,42/брак/склад)'
+        floor={45:1}, brak={42:1}
+      '41, 43, (, 43, -склад)'
+        floor={41:1,43:1}, warehouse={43:1}
+      '(40,-склад)'
+        warehouse={40:1}
+
+    Повертає:
+      sizes      — для переобліку (зал; якщо залу немає — склад без браку)
+      all_sizes  — для вітрини (зал + склад + брак), щоб мін. розмір бачив усе з комірки
+      floor / warehouse / brak — деталізація
+    """
+    floor: dict = {}
+    warehouse: dict = {}
+    brak: dict = {}
+
+    for segment, zone in _split_floor_and_inner(row_size):
+        for size, qty, is_brak in _parse_sizes_in_segment(segment):
+            if is_brak:
+                _add_size_qty(brak, size, qty)
+            elif zone == 'floor':
+                _add_size_qty(floor, size, qty)
+            else:
+                _add_size_qty(warehouse, size, qty)
+
+    inventory_sizes = dict(floor) if floor else dict(warehouse)
+    all_sizes = {}
+    for src in (floor, warehouse, brak):
+        for size, qty in src.items():
+            _add_size_qty(all_sizes, size, qty)
+
+    return {
+        'sizes': inventory_sizes,
+        'all_sizes': all_sizes,
+        'floor': floor,
+        'warehouse': warehouse,
+        'brak': brak,
+    }
+
+
+def _parse_sizes_with_qty(row_size):
+    """Сумісність: повертає sizes для переобліку (зал / склад без браку)."""
+    return _parse_size_cell(row_size)['sizes']
 
 
 def _ingest_sheet_rows(all_arts_data, all_data, details, category, category_has_sizes):
@@ -865,6 +926,7 @@ def _ingest_sheet_rows(all_arts_data, all_data, details, category, category_has_
         if normalized_art not in all_arts_data:
             all_arts_data[normalized_art] = {
                 'sizes': {},
+                'all_sizes': {},
                 'amount': 0,
                 'original_art': base_art,
                 'price': row_price,
@@ -876,12 +938,16 @@ def _ingest_sheet_rows(all_arts_data, all_data, details, category, category_has_
                 all_arts_data[normalized_art]['price'] = row_price
             if row_photo and not all_arts_data[normalized_art].get('photo'):
                 all_arts_data[normalized_art]['photo'] = row_photo
+            all_arts_data[normalized_art].setdefault('all_sizes', {})
 
         if not category_has_sizes:
             all_arts_data[normalized_art]['amount'] += parse_amount_from_cell(row_amount)
         elif row_size and row_size != "-":
-            for size, qty in _parse_sizes_with_qty(row_size).items():
+            parsed = _parse_size_cell(row_size)
+            for size, qty in parsed['sizes'].items():
                 _add_size_qty(all_arts_data[normalized_art]['sizes'], size, qty)
+            for size, qty in parsed['all_sizes'].items():
+                _add_size_qty(all_arts_data[normalized_art]['all_sizes'], size, qty)
 
 
 def load_all_arts_from_category(client, category):
