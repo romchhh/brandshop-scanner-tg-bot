@@ -18,6 +18,8 @@ dp = Dispatcher(bot=bot, storage=storage)
 
 async def on_startup():
     """Функція, яка виконується при запуску бота"""
+    from utils.database import init_db
+    init_db()
     logging.info("Бот запущено!")
 
 
@@ -28,7 +30,9 @@ async def on_shutdown():
 
 async def main():
     from handlers.inventory_handlers import router as inventory_router
+    from handlers.admin_handlers import router as admin_router
     
+    dp.include_router(admin_router)
     dp.include_router(inventory_router)
     
     dp.startup.register(on_startup)

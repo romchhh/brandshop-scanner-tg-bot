@@ -45,10 +45,11 @@ def get_category_by_prefix(art):
 
 def has_sizes(category):
     """
-    Перевіряє, чи категорія має розміри
-    Категорії без розмірів: hats, belts, bags, purses, glasses (окуляри)
+    Перевіряє, чи категорія має розміри.
+    Без розмірів: hats, belts, bags, purses, glasses, socks (у таблиці шкарпеток
+    колонка size = артикул, облік іде по кількості).
     """
-    categories_without_sizes = {'hats', 'belts', 'bags', 'purses', 'glasses'}
+    categories_without_sizes = {'hats', 'belts', 'bags', 'purses', 'glasses', 'socks'}
     return category not in categories_without_sizes
 
 
@@ -68,9 +69,10 @@ def parse_amount_from_cell(cell_value):
 
 
 def get_size_mapping():
-    """Повертає маппінг числових розмірів на буквені"""
+    """Маппінг числових розмірів одягу на буквені.
+    46 НЕ мапимо — це валідний розмір взуття (EU).
+    """
     return {
-        '46': 'S',
         '48': 'M',
         '50': 'L',
         '52': 'XL',
@@ -87,109 +89,59 @@ def map_numeric_to_letter_size(size):
     return size_mapping.get(size, size)  # Повертаємо оригінальний розмір, якщо маппінгу немає
 
 
+_LATIN_SIZES = {'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '6XL', '7XL', '8XL'}
+
+
+def _latinize_size_chars(text):
+    """Замінює кириличні літери розмірів на латинські (у т.ч. змішані 2ХL)."""
+    table = str.maketrans({
+        'Х': 'X', 'х': 'x',
+        'Л': 'L', 'л': 'l',
+        'С': 'S', 'с': 's',
+        'М': 'M', 'м': 'm',
+    })
+    return text.translate(table)
+
+
 def normalize_size(size):
-    """Нормалізує розмір, конвертуючи кирилицю в латиницю та числові розміри в буквені"""
-    import logging
-    import re
-    
+    """Нормалізує розмір: кирилиця→латиниця, числові→буквені, xc→XS."""
     if not size:
         return ""
-    
-    original_size = size
-    size = size.strip()
-    
-    # Обробка розмірів типу "5(2ХL)" - витягуємо розмір з дужок
-    # Шукаємо патерн: число(розмір), наприклад "5(2ХL)" -> "2ХL"
+
+    size = str(size).strip()
     bracket_match = re.search(r'\(([^)]+)\)', size)
     if bracket_match:
-        size_in_brackets = bracket_match.group(1).strip()
-        # Нормалізуємо розмір з дужок
-        normalized_bracket = normalize_size(size_in_brackets)
+        normalized_bracket = normalize_size(bracket_match.group(1).strip())
         if normalized_bracket:
-            logging.debug(f"[normalize_size] '{original_size}' -> витягнуто з дужок '{size_in_brackets}' -> '{normalized_bracket}'")
             return normalized_bracket
-    
-    # Спочатку перевіряємо маппінг числових розмірів (46, 48, 50, 52, 54, 56, 58, 60)
+
     size_mapping = get_size_mapping()
     if size in size_mapping:
         return size_mapping[size]
-    
-    # Конвертуємо до верхнього регістру для обробки кирилиці
-    size_upper = size.upper()
-    size_lower = size.lower()
-    
-    # Конвертація кирилиці в латиницю для розмірів (підтримка великих та малих букв)
-    cyrillic_to_latin = {
-        'С': 'S',
-        'М': 'M',
-        'Л': 'L',
-        'ХС': 'XS',
-        'ХЛ': 'XL',
-        '2ХЛ': '2XL',
-        '3ХЛ': '3XL',
-        '4ХЛ': '4XL',
-        '5ХЛ': '5XL',
-        '6ХЛ': '6XL',
-        '7ХЛ': '7XL',
-        '8ХЛ': '8XL',
-    }
-    
-    # Обробка малих букв кирилиці: с, м, л -> S, M, L
-    if size_lower in ['м', 'л', 'с']:
-        if size_lower == 'м':
-            return 'M'
-        elif size_lower == 'л':
-            return 'L'
-        elif size_lower == 'с':
-            return 'S'
-    
-    # Обробка "хл", "2хл", "3хл", "4хл" тощо (малі букви)
-    if 'хл' in size_lower:
-        # Замінюємо "хл" на "XL" з урахуванням числа перед ним
-        # Перевіряємо точне співпадіння або початок рядка
-        if size_lower == '4хл' or size_lower.startswith('4хл'):
-            return '4XL'
-        elif size_lower == '3хл' or size_lower.startswith('3хл'):
-            return '3XL'
-        elif size_lower == '2хл' or size_lower.startswith('2хл'):
-            return '2XL'
-        elif size_lower == '5хл' or size_lower.startswith('5хл'):
-            return '5XL'
-        elif size_lower == '6хл' or size_lower.startswith('6хл'):
-            return '6XL'
-        elif size_lower == '7хл' or size_lower.startswith('7хл'):
-            return '7XL'
-        elif size_lower == '8хл' or size_lower.startswith('8хл'):
-            return '8XL'
-        elif size_lower == 'хл' or size_lower.startswith('хл'):
-            return 'XL'
-    
-    # Обробка "хс" (кирилиця) -> XS
-    if size_lower == 'хс':
-        return 'XS'
-    
-    # Перевіряємо, чи це повний розмір у кирилиці (великі букви)
-    if size_upper in cyrillic_to_latin:
-        return cyrillic_to_latin[size_upper]
-    
-    # Виправлення випадків сканера (латиниця замість кирилиці): xc -> XS, c -> S
-    if size_lower == 'xc':
-        return 'XS'
-    if size_lower == 'c' and len(size) == 1:
+
+    # Спочатку кирилиця/змішане → латиниця, далі уніфікуємо регістр
+    size_upper = _latinize_size_chars(size).upper()
+    size_lower = size_upper.lower()
+
+    if size_lower == 'm':
+        return 'M'
+    if size_lower == 'l':
+        return 'L'
+    if size_lower == 's' or (size_lower == 'c' and len(size) == 1):
         return 'S'
-    
-    # Якщо розмір вже в латиниці (XS, S, M, L, XL, 2XL, 3XL, 4XL, 5XL, 6XL, 7XL, 8XL), повертаємо як є
-    valid_latin_sizes = {'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '6XL', '7XL', '8XL'}
-    if size_upper in valid_latin_sizes:
+    if size_lower in ('xs', 'xc'):
+        return 'XS'
+
+    for n in range(8, 1, -1):
+        if size_lower == f'{n}xl' or size_lower.startswith(f'{n}xl'):
+            return f'{n}XL'
+    if size_lower == 'xl' or size_lower.startswith('xl'):
+        return 'XL'
+
+    if size_upper in _LATIN_SIZES:
         return size_upper
-    
-    # Замінюємо кириличні символи в рядку (великі букви)
-    result = size_upper
-    for cyr, lat in cyrillic_to_latin.items():
-        result = result.replace(cyr, lat)
-    
-    logging.debug(f"[normalize_size] '{original_size}' -> '{result}'")
-    return result
+
+    return size_upper
 
 def split_sizes(size_string):
     sizes = re.split(r'[,\s\-]+', size_string)
@@ -199,6 +151,33 @@ def split_sizes(size_string):
 def split_allsizes(size_string):
     sizes = re.split(r'\s*,\s*', size_string)
     return [normalize_size(size) for size in sizes if size.strip()]
+
+
+LETTER_SIZE_ORDER = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL"]
+NUMERIC_SIZE_ORDER = [
+    "28", "29", "30", "31", "32", "33", "34", "35", "36", "37",
+    "38", "39", "40", "41", "42", "43", "44", "45", "46",
+]
+
+
+def size_sort_key(size):
+    """Ключ сортування розмірів від меншого до більшого"""
+    if size in LETTER_SIZE_ORDER:
+        return (0, LETTER_SIZE_ORDER.index(size))
+    if size in NUMERIC_SIZE_ORDER:
+        return (1, NUMERIC_SIZE_ORDER.index(size))
+    try:
+        return (2, int(size))
+    except (TypeError, ValueError):
+        return (3, str(size))
+
+
+def get_min_size(sizes):
+    """Повертає найменший розмір зі списку/множини"""
+    valid = [s for s in sizes if s]
+    if not valid:
+        return None
+    return min(valid, key=size_sort_key)
 
 
 def adjust_size(original_size, filter_value):
@@ -219,20 +198,126 @@ def adjust_size(original_size, filter_value):
 
         print(f"Adjustment: {adjustment}")
 
-        if original_size in {"28", "29", "30", "31", "32", "33", "34", "35", "36", "38", "39", "40", "41", "42", "43", "44", "45", "46"}:
-            size_order = ["28", "29", "30", "31", "32", "33", "34", "35", "36", "38", "39", "40", "41", "42", "43", "44", "45", "46"]
+        if original_size in set(NUMERIC_SIZE_ORDER):
+            size_order = NUMERIC_SIZE_ORDER
             current_index = size_order.index(original_size)
             new_index = max(0, min(current_index + adjustment, len(size_order) - 1))
             print(f"Original size: {original_size}, Current index: {current_index}, New index: {new_index}, New size: {size_order[new_index]}")
             return size_order[new_index]
-        elif original_size in {"XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL"}:
-            size_order = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL"]
+        elif original_size in set(LETTER_SIZE_ORDER):
+            size_order = LETTER_SIZE_ORDER
             current_index = size_order.index(original_size)
             new_index = max(0, min(current_index + adjustment, len(size_order) - 1))
             print(f"Original size: {original_size}, Current index: {current_index}, New index: {new_index}, New size: {size_order[new_index]}")
             return size_order[new_index]
         
     return original_size
+
+
+def check_showcase_min_sizes(client, inventory_data):
+    """
+    Перевірка вітрини: на вітрині має бути найменший розмір з таблиці.
+    Повертає:
+    {
+      original_art: {
+        'scanned_sizes': [...],
+        'min_size': 'S',
+        'is_min': False,
+        'sheet_sizes': [...]
+      }
+    }
+    """
+    showcase = {}
+
+    arts_by_category = {}
+    for normalized_art, data_info in inventory_data.items():
+        original_art = data_info['original_art']
+        categories = get_category_by_prefix(original_art)
+        if not categories:
+            continue
+        for category in categories:
+            if not has_sizes(category):
+                continue
+            arts_by_category.setdefault(category, []).append((normalized_art, data_info))
+
+    category_sheet_data = {
+        category: load_all_arts_from_category(client, category)
+        for category in arts_by_category
+    }
+
+    processed = set()
+    for category, arts_list in arts_by_category.items():
+        sheet_arts = category_sheet_data.get(category, {})
+        for normalized_art, data_info in arts_list:
+            if normalized_art in processed:
+                continue
+            processed.add(normalized_art)
+
+            original_art = data_info['original_art']
+            scanned_sizes = [
+                size for size in (data_info.get('sizes') or {}).keys() if size
+            ]
+            if not scanned_sizes:
+                continue
+
+            sheet_art_data = sheet_arts.get(normalized_art)
+            if sheet_art_data is None:
+                # Шукаємо в інших категоріях цього артикулу
+                categories = get_category_by_prefix(original_art) or []
+                for other_category in categories:
+                    if other_category == category:
+                        continue
+                    other_data = category_sheet_data.get(other_category, {})
+                    if normalized_art in other_data:
+                        sheet_art_data = other_data[normalized_art]
+                        break
+
+            if not sheet_art_data:
+                continue
+
+            sheet_sizes_raw = sheet_art_data.get('sizes', {}) if isinstance(sheet_art_data, dict) else {}
+            sheet_sizes = []
+            for size_key, qty in sheet_sizes_raw.items():
+                if not size_key or not qty:
+                    continue
+                normalized_key = normalize_size(str(size_key).strip())
+                if normalized_key:
+                    sheet_sizes.append(normalized_key)
+
+            sheet_sizes = sorted(set(sheet_sizes), key=size_sort_key)
+            min_size = get_min_size(sheet_sizes)
+            if not min_size:
+                continue
+
+            scanned_sorted = sorted(scanned_sizes, key=size_sort_key)
+            missing_from_sheet = sorted(
+                [s for s in scanned_sizes if s not in sheet_sizes],
+                key=size_sort_key,
+            )
+            non_min = sorted(
+                [s for s in scanned_sizes if s in sheet_sizes and s != min_size],
+                key=size_sort_key,
+            )
+            multiple_sizes = len(scanned_sizes) >= 2
+            # OK лише коли один розмір і він = найменший з таблиці
+            is_min = (
+                not multiple_sizes
+                and not missing_from_sheet
+                and len(scanned_sizes) == 1
+                and scanned_sizes[0] == min_size
+            )
+            showcase[original_art] = {
+                'scanned_sizes': scanned_sorted,
+                'min_size': min_size,
+                'is_min': is_min,
+                'multiple_sizes': multiple_sizes,
+                'non_min_sizes': non_min,
+                'missing_from_sheet': missing_from_sheet,
+                'sheet_sizes': sheet_sizes,
+                'original_sizes': data_info.get('original_sizes', {}),
+            }
+
+    return showcase
 
 
 
@@ -665,501 +750,405 @@ def get_art_sizes_from_sheets(client, art, categories):
     return all_sizes
 
 
+_ALLSIZE_VALUES = {
+    "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38",
+    "39", "40", "41", "42", "43", "44", "45", "46",
+    "48", "50", "52", "54", "56", "58", "60",
+    "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL",
+}
+
+# Розмір як окреме слово (не префікс «склад»/«брак»)
+_SIZE_FIND_RE = re.compile(
+    r'(?i)(?<![A-Za-zА-Яа-я0-9])'
+    r'(\d{2,3}|[2-8]\s*XL|XL|XS|[SML]|[2-8]\s*ХЛ|ХЛ|ХС|[СМЛ])'
+    r'(?![A-Za-zА-Яа-я])'
+)
+_QTY_AFTER_RE = re.compile(r'^[^\dA-Za-zА-Яа-я]{0,8}-\s*(\d+)\b')
+
+
+def _add_size_qty(sizes_dict, size, qty=1):
+    if not size:
+        return
+    sizes_dict[size] = sizes_dict.get(size, 0) + qty
+
+
+def _normalize_found_size(raw: str) -> str | None:
+    cleaned = re.sub(r'\s+', '', str(raw or ''))
+    if not cleaned:
+        return None
+    normalized = normalize_size(cleaned)
+    if normalized in _ALLSIZE_VALUES:
+        return normalized
+    if normalized.isdigit() and 20 <= int(normalized) <= 60:
+        return normalized
+    return None
+
+
+def _extract_size_token(token: str) -> str | None:
+    """Витягує один розмір з короткого токена (сумісність / тести)."""
+    if not token:
+        return None
+    raw = str(token).strip().strip('()')
+    if not raw or raw in {'(', ')', '-'}:
+        return None
+    lower = raw.lower().replace(' ', '')
+    if lower in {'склад', '-склад', 'брак', 'скдад'} or 'склад' in lower and not re.search(r'\d|[smlxl]', lower):
+        return None
+    match = _SIZE_FIND_RE.search(raw)
+    if not match:
+        return None
+    # не беремо випадковий розмір із середини службового слова
+    return _normalize_found_size(match.group(1))
+
+
+def _parse_sizes_with_qty(row_size):
+    """
+    Парсить рядок розмірів з Google-таблиці.
+    Підтримує:
+      'M,-2, L,' → {M:2, L:1}
+      '40, 41, 42, 45'
+      '45, (,42/брак/склад)' → {45:1, 42:1}
+      '(40,-склад)' → {40:1}
+      '(40/ -2 41/ 42/ 44/брак, 42/брак, 45/ -склад)' → усі розміри
+      '(, 40, 42, 45, -склад) (41/брак)' → {40,42,45,41}
+    """
+    text = str(row_size or '')
+    if not text.strip() or text.strip() == '-':
+        return {}
+
+    result = {}
+    matches = list(_SIZE_FIND_RE.finditer(text))
+    for i, match in enumerate(matches):
+        size = _normalize_found_size(match.group(1))
+        if not size:
+            continue
+
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        between = text[match.end():end]
+        qty = 1
+        qty_match = _QTY_AFTER_RE.search(between)
+        if qty_match:
+            qty = int(qty_match.group(1))
+
+        _add_size_qty(result, size, qty)
+
+    return result
+
+
+def _ingest_sheet_rows(all_arts_data, all_data, details, category, category_has_sizes):
+    art_idx = details["art"] - 1
+    size_idx = details["size"] - 1
+    amount_idx = details["amount"] - 1
+    price_idx = details["price"] - 1
+    photo_idx = details.get("photo", 0) - 1
+
+    for row in all_data:
+        row_art = row[art_idx].strip() if len(row) > art_idx and row[art_idx] else ""
+        if not row_art or _is_header_row(row_art):
+            continue
+
+        base_art = extract_base_art(row_art)
+        normalized_art = normalize_art(base_art)
+        row_size = (
+            row[size_idx].strip()
+            if len(row) > size_idx and row[size_idx] and row[size_idx].strip()
+            else "-"
+        )
+        row_amount = row[amount_idx] if len(row) > amount_idx else ""
+        row_price = row[price_idx].strip() if len(row) > price_idx and row[price_idx] else ""
+        row_photo = (
+            row[photo_idx].strip()
+            if photo_idx >= 0 and len(row) > photo_idx and row[photo_idx]
+            else ""
+        )
+
+        if normalized_art not in all_arts_data:
+            all_arts_data[normalized_art] = {
+                'sizes': {},
+                'amount': 0,
+                'original_art': base_art,
+                'price': row_price,
+                'photo': row_photo,
+                'category': category,
+            }
+        else:
+            if row_price and not all_arts_data[normalized_art].get('price'):
+                all_arts_data[normalized_art]['price'] = row_price
+            if row_photo and not all_arts_data[normalized_art].get('photo'):
+                all_arts_data[normalized_art]['photo'] = row_photo
+
+        if not category_has_sizes:
+            all_arts_data[normalized_art]['amount'] += parse_amount_from_cell(row_amount)
+        elif row_size and row_size != "-":
+            for size, qty in _parse_sizes_with_qty(row_size).items():
+                _add_size_qty(all_arts_data[normalized_art]['sizes'], size, qty)
+
+
 def load_all_arts_from_category(client, category):
     """
-    Зчитує всі артикули та їх розміри з таблиць категорії одним запитом
-    Повертає словник: {нормалізований_артикул: {'sizes': {розмір: кількість}, 'amount': кількість, 'original_art': артикул}}
-    Для товарів без розмірів (шапки, сумки, ремні, кошельки) зберігаємо тільки amount
+    Зчитує всі артикули категорії з Google Sheets.
+    Повертає {normalized_art: {sizes, amount, original_art, price, category}}.
     """
     all_arts_data = {}
-    
     if category not in data:
         return all_arts_data
-    
-    # Перевіряємо, чи категорія має розміри
+
     category_has_sizes = has_sizes(category)
-    
-    allsize_values = {
-        "28", "29", "30", "31", "32", "33", "34", "35", "36", "38", "40", "42", "44",
-        "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL",
-        "39", "40", "41", "42", "43", "44", "45", "46",
-        # Числові розміри (також додаємо їх буквені еквіваленти)
-        "48", "50", "52", "54", "56", "58", "60"
-    }
-    
     details = data[category]
+    sheet_numbers = details["sheet"]
+    if not isinstance(sheet_numbers, list):
+        sheet_numbers = [sheet_numbers]
+
     for link in details["link"]:
-        sheet_numbers = details["sheet"]
-        
-        if isinstance(sheet_numbers, list):
-            for sheet_number in sheet_numbers:
-                try:
-                    sheet = client.open_by_url(link).get_worksheet(sheet_number)
-                    all_data = sheet.get_all_values()
-                    
-                    art_column = [row[details["art"] - 1] if len(row) > details["art"] - 1 else "" for row in all_data]
-                    size_column = [
-                        row[details["size"] - 1] if len(row) > details["size"] - 1 and row[details["size"] - 1].strip() else "-"
-                        for row in all_data
-                    ]
-                    amount_column = [
-                        row[details["amount"] - 1] if len(row) > details["amount"] - 1 else ""
-                        for row in all_data
-                    ]
-                    
-                    for i, row_art in enumerate(art_column):
-                        if not row_art or not row_art.strip() or _is_header_row(row_art):
-                            continue
-                        
-                        base_art = extract_base_art(row_art)
-                        normalized_art = normalize_art(base_art)
-                        row_size = size_column[i] if i < len(size_column) else "-"
-                        row_amount = amount_column[i] if i < len(amount_column) else ""
-                        
-                        # Логування для діагностики
-                        import logging
-                        logging.debug(f"[load_all_arts] Читаємо артикул: {row_art}, розміри: '{row_size}', кількість: '{row_amount}'")
-                        
-                        # Ініціалізуємо dict для артикулу, якщо його ще немає
-                        # Структура: {'sizes': {розмір: кількість}, 'amount': кількість, 'original_art': оригінальний_артикул}
-                        if normalized_art not in all_arts_data:
-                            all_arts_data[normalized_art] = {
-                                'sizes': {},
-                                'amount': 0,
-                                'original_art': base_art  # Базовий артикул для відображення
-                            }
-                        
-                        # Для товарів без розмірів читаємо amount (колонка amount, не size)
-                        # Обробляємо формат "2, (,1,-склад)" — сумуємо всі числа
-                        if not category_has_sizes:
-                            all_arts_data[normalized_art]['amount'] += parse_amount_from_cell(row_amount)
-                        # Обробляємо розміри тільки якщо вони є та категорія має розміри
-                        elif row_size and row_size != "-" and row_size.strip():
-                            # Використовуємо split_allsizes для правильного розбиття по комах (зберігає дефіси)
-                            row_sizes_list = split_allsizes(row_size)
-                            
-                            # Обробляємо розміри з кількістю
-                            # Формат: "M,-2, L," де -2 - це кількість для попереднього розміру M
-                            current_size = None
-                            for size_item in row_sizes_list:
-                                size_item = size_item.strip()
-                                # Пропускаємо порожні
-                                if not size_item:
-                                    continue
-                                
-                                # Перевіряємо, чи це кількість (починається з - і містить тільки цифри, наприклад "-2")
-                                if size_item.startswith('-') and size_item[1:].isdigit():
-                                    # Це кількість для попереднього розміру
-                                    if current_size is not None:
-                                        quantity = int(size_item[1:])  # Видаляємо мінус
-                                        sizes_dict = all_arts_data[normalized_art]['sizes']
-                                        if current_size in sizes_dict:
-                                            sizes_dict[current_size] += quantity
-                                        else:
-                                            sizes_dict[current_size] = quantity
-                                    current_size = None
-                                    continue
-                                
-                                # Пропускаємо фільтри (починаються з / і містить тільки цифри)
-                                if size_item.startswith('/') and size_item[1:].isdigit():
-                                    continue
-                                
-                                # Це розмір
-                                # Якщо був попередній розмір без кількості, додаємо його з кількістю 1
-                                if current_size is not None:
-                                    sizes_dict = all_arts_data[normalized_art]['sizes']
-                                    if current_size in sizes_dict:
-                                        sizes_dict[current_size] += 1
-                                    else:
-                                        sizes_dict[current_size] = 1
-                                
-                                adjusted_size = size_item
-                                
-                                # Нормалізуємо розмір (конвертуємо кирилицю в латиницю та числові в буквені)
-                                normalized_adjusted_size = normalize_size(adjusted_size)
-                                
-                                # Перевіряємо, чи це валідний розмір
-                                # Також перевіряємо оригінальний розмір (для числових розмірів)
-                                if normalized_adjusted_size in allsize_values or adjusted_size in allsize_values:
-                                    # Використовуємо нормалізований розмір (буквений еквівалент для числових)
-                                    current_size = normalized_adjusted_size
-                                else:
-                                    current_size = None
-                            
-                            # Додаємо останній розмір, якщо він не мав кількості
-                            if current_size is not None:
-                                if current_size in all_arts_data[normalized_art]['sizes']:
-                                    all_arts_data[normalized_art]['sizes'][current_size] += 1
-                                else:
-                                    all_arts_data[normalized_art]['sizes'][current_size] = 1
-                        # Якщо розмірів немає (порожній або "-"), артикул все одно додається з порожнім dict()
-                        # Це означає, що товар існує, але не має розмірів (наприклад, шапки)
-                except Exception as e:
-                    print(f"Помилка при читанні таблиці {link}, sheet {sheet_number}: {e}")
-                    continue
-        else:
+        for sheet_number in sheet_numbers:
             try:
-                sheet = client.open_by_url(link).get_worksheet(sheet_numbers)
-                all_data = sheet.get_all_values()
-                
-                art_column = [row[details["art"] - 1] if len(row) > details["art"] - 1 else "" for row in all_data]
-                size_column = [
-                    row[details["size"] - 1] if len(row) > details["size"] - 1 and row[details["size"] - 1].strip() else "-"
-                    for row in all_data
-                ]
-                amount_column = [
-                    row[details["amount"] - 1] if len(row) > details["amount"] - 1 else ""
-                    for row in all_data
-                ]
-                
-                for i, row_art in enumerate(art_column):
-                    if not row_art or not row_art.strip() or _is_header_row(row_art):
-                        continue
-                    
-                    base_art = extract_base_art(row_art)
-                    normalized_art = normalize_art(base_art)
-                    row_size = size_column[i] if i < len(size_column) else "-"
-                    row_amount = amount_column[i] if i < len(amount_column) else ""
-                    
-                    # Логування для діагностики
-                    import logging
-                    logging.debug(f"[load_all_arts] Читаємо артикул: {row_art}, base: {base_art}, розміри: '{row_size}', кількість: '{row_amount}'")
-                    
-                    # Ініціалізуємо dict для артикулу, якщо його ще немає
-                    if normalized_art not in all_arts_data:
-                        all_arts_data[normalized_art] = {
-                            'sizes': {},
-                            'amount': 0,
-                            'original_art': base_art
-                        }
-                    
-                    # Для товарів без розмірів читаємо amount (колонка amount, не size)
-                    if not category_has_sizes:
-                        all_arts_data[normalized_art]['amount'] += parse_amount_from_cell(row_amount)
-                    elif row_size and row_size != "-" and row_size.strip():
-                        # Використовуємо split_allsizes для правильного розбиття по комах (зберігає дефіси)
-                        row_sizes_list = split_allsizes(row_size)
-                        
-                        # Обробляємо розміри з кількістю
-                        # Формат: "M,-2, L," де -2 - це кількість для попереднього розміру M
-                        current_size = None
-                        for size_item in row_sizes_list:
-                            size_item = size_item.strip()
-                            # Пропускаємо порожні
-                            if not size_item:
-                                continue
-                            
-                            # Перевіряємо, чи це кількість (починається з - і містить тільки цифри, наприклад "-2")
-                            if size_item.startswith('-') and size_item[1:].isdigit():
-                                # Це кількість для попереднього розміру
-                                if current_size is not None:
-                                    quantity = int(size_item[1:])  # Видаляємо мінус
-                                    sizes_dict = all_arts_data[normalized_art]['sizes']
-                                    if current_size in sizes_dict:
-                                        sizes_dict[current_size] += quantity
-                                    else:
-                                        sizes_dict[current_size] = quantity
-                                current_size = None
-                                continue
-                            
-                            # Пропускаємо фільтри (починаються з / і містять тільки цифри)
-                            if size_item.startswith('/') and size_item[1:].isdigit():
-                                continue
-                            
-                            # Це розмір
-                            # Якщо був попередній розмір без кількості, додаємо його з кількістю 1
-                            if current_size is not None:
-                                sizes_dict = all_arts_data[normalized_art]['sizes']
-                                if current_size in sizes_dict:
-                                    sizes_dict[current_size] += 1
-                                else:
-                                    sizes_dict[current_size] = 1
-                            
-                            adjusted_size = size_item
-                            
-                            # Нормалізуємо розмір (конвертуємо кирилицю в латиницю та числові в буквені)
-                            normalized_adjusted_size = normalize_size(adjusted_size)
-                            
-                            # Перевіряємо, чи це валідний розмір
-                            # Також перевіряємо оригінальний розмір (для числових розмірів)
-                            if normalized_adjusted_size in allsize_values or adjusted_size in allsize_values:
-                                # Використовуємо нормалізований розмір (буквений еквівалент для числових)
-                                current_size = normalized_adjusted_size
-                            else:
-                                current_size = None
-                        
-                        # Додаємо останній розмір, якщо він не мав кількості
-                        if current_size is not None:
-                            if current_size in all_arts_data[normalized_art]['sizes']:
-                                all_arts_data[normalized_art]['sizes'][current_size] += 1
-                            else:
-                                all_arts_data[normalized_art]['sizes'][current_size] = 1
-                    # Якщо розмірів немає (порожній або "-"), артикул все одно додається з порожнім dict()
-                    # Це означає, що товар існує, але не має розмірів (наприклад, шапки)
+                sheet = client.open_by_url(link).get_worksheet(sheet_number)
+                _ingest_sheet_rows(
+                    all_arts_data,
+                    sheet.get_all_values(),
+                    details,
+                    category,
+                    category_has_sizes,
+                )
             except Exception as e:
-                print(f"Помилка при читанні таблиці {link}, sheet {sheet_numbers}: {e}")
+                print(f"Помилка при читанні таблиці {link}, sheet {sheet_number}: {e}")
                 continue
-    
+
     return all_arts_data
+
+
+def _normalize_size_qty_map(sizes_raw):
+    """Нормалізує ключі {size: qty} → {normalized_size: qty}."""
+    result = {}
+    if not sizes_raw:
+        return result
+    for size_key, qty in sizes_raw.items():
+        if size_key == '' or size_key is None:
+            continue
+        normalized_key = normalize_size(str(size_key).strip())
+        if normalized_key:
+            result[normalized_key] = result.get(normalized_key, 0) + (qty or 0)
+    return result
+
+
+def _format_qty_diff(size, diff, kind):
+    if kind == 'missing':
+        return size if diff == 1 else f"{size} (потрібно ще {diff})"
+    if diff == 1:
+        return size
+    return f"{size} ({diff} шт)" if kind == 'extra_absent' else f"{size} (більше на {diff})"
 
 
 def compare_inventory_with_sheets(client, inventory_data):
     """
-    Порівнює дані з файлу з даними в Google таблицях
-    Зчитує всю таблицю одним запитом для оптимізації
-    Повертає словник з результатами порівняння
+    Порівнює CSV-скан з Google таблицями.
+    Повертає missing_sizes / extra_sizes / not_found / not_scanned / matched.
     """
     results = {
-        'missing_sizes': {},  # {артикул: [розміри яких немає]}
-        'extra_sizes': {},    # {артикул: [розміри яких більше]}
-        'not_found': [],      # Артикули які не знайдені в таблицях
-        'not_scanned': {},    # {артикул: {розміри: кількість}} - є в таблицях, але немає в файлі
-        'matched': []         # Артикули які повністю співпадають
+        'missing_sizes': {},
+        'extra_sizes': {},
+        'not_found': [],
+        'not_scanned': {},
+        'matched': [],
     }
-    
-    # Групуємо артикули по категоріях
-    # Для артикулів з кількома категоріями (як "Об" -> ["shoes", "wintershoes"])
-    # додаємо їх до всіх відповідних категорій
+
     arts_by_category = {}
-    art_to_categories = {}  # Зберігаємо відповідність артикул -> список категорій
+    art_to_categories = {}
     for normalized_art, data_info in inventory_data.items():
         original_art = data_info['original_art']
         categories = get_category_by_prefix(original_art)
-        
         if not categories:
             results['not_found'].append(original_art)
             continue
-        
-        # Для артикулів з кількома категоріями додаємо їх до всіх категорій
         art_to_categories[normalized_art] = categories
         for category in categories:
-            if category not in arts_by_category:
-                arts_by_category[category] = []
-            arts_by_category[category].append((normalized_art, data_info))
-    
-    # Зчитуємо дані кожної категорії ОДИН РАЗ (без зайвих API-запитів)
-    category_sheet_data = {}
-    category_has_sizes_map = {}
-    for category in arts_by_category:
-        category_sheet_data[category] = load_all_arts_from_category(client, category)
-        category_has_sizes_map[category] = has_sizes(category)
-    
-    # Відстежуємо оброблені артикули, щоб уникнути дублювання для артикулів з кількома категоріями
+            arts_by_category.setdefault(category, []).append((normalized_art, data_info))
+
+    category_sheet_data = {
+        category: load_all_arts_from_category(client, category)
+        for category in arts_by_category
+    }
+    category_has_sizes_map = {category: has_sizes(category) for category in arts_by_category}
+
+    # Усі артикули зі скану (для not_scanned по всіх категоріях)
+    all_file_arts = set(inventory_data.keys())
     processed_arts = set()
-    
-    # Для кожної категорії порівнюємо артикули з вже завантаженими даними
+    not_scanned_seen = set()
+
     for category, arts_list in arts_by_category.items():
         all_sheet_arts = category_sheet_data[category]
-        category_has_sizes = category_has_sizes_map[category]
-        
-        # Створюємо set нормалізованих артикулів з файлу для швидкого пошуку
-        file_arts_set = {normalized_art for normalized_art, _ in arts_list}
-        
-        # Порівнюємо кожен артикул з файлу
+
         for normalized_art, data_info in arts_list:
-            original_art = data_info['original_art']
-            
-            # Пропускаємо артикули, які вже оброблені (для артикулів з кількома категоріями)
             if normalized_art in processed_arts:
                 continue
-            
-            file_sizes = data_info['sizes']  # {розмір: кількість}
-            file_amount = data_info.get('amount', 0)  # Загальна кількість з файлу
-            
-            # Шукаємо артикул в завантажених даних поточної категорії
-            sheet_art_data = all_sheet_arts.get(normalized_art, None)
-            
-            # Якщо артикул не знайдено в цій категорії, шукаємо в інших (вже завантажених)
+
+            original_art = data_info['original_art']
+            file_amount = data_info.get('amount', 0)
+            sheet_art_data = all_sheet_arts.get(normalized_art)
+            art_has_sizes = category_has_sizes_map[category]
+
             if sheet_art_data is None:
-                art_categories = art_to_categories.get(normalized_art, [category])
-                for other_category in art_categories:
+                for other_category in art_to_categories.get(normalized_art, []):
                     if other_category == category:
                         continue
-                    other_sheet_arts = category_sheet_data.get(other_category, {})
-                    if normalized_art in other_sheet_arts:
-                        sheet_art_data = other_sheet_arts[normalized_art]
-                        category_has_sizes = category_has_sizes_map[other_category]
+                    other_sheet = category_sheet_data.get(other_category, {})
+                    if normalized_art in other_sheet:
+                        sheet_art_data = other_sheet[normalized_art]
+                        art_has_sizes = category_has_sizes_map[other_category]
                         break
-                
-                if sheet_art_data is None:
-                    results['not_found'].append(original_art)
-                    processed_arts.add(normalized_art)
-                    continue
-            
-            # Позначаємо артикул як оброблений
+
+            if sheet_art_data is None:
+                results['not_found'].append(original_art)
+                processed_arts.add(normalized_art)
+                continue
+
             processed_arts.add(normalized_art)
-            
-            # Для товарів без розмірів порівнюємо amount
-            if not category_has_sizes:
+
+            if not art_has_sizes:
                 sheet_amount = sheet_art_data.get('amount', 0) if isinstance(sheet_art_data, dict) else 0
-                
-                import logging
-                logging.info(f"[DEBUG] Артикул без розмірів: {original_art}")
-                logging.info(f"[DEBUG] Кількість з файлу: {file_amount}, з таблиці: {sheet_amount}")
-                
                 if file_amount == sheet_amount:
                     results['matched'].append(original_art)
                 elif file_amount < sheet_amount:
-                    diff = sheet_amount - file_amount
-                    results['missing_sizes'][original_art] = [f"Недостача {diff} шт"]
+                    results['missing_sizes'][original_art] = [f"Недостача {sheet_amount - file_amount} шт"]
                 else:
-                    diff = file_amount - sheet_amount
-                    results['extra_sizes'][original_art] = [f"Надлишок {diff} шт"]
+                    results['extra_sizes'][original_art] = [f"Надлишок {file_amount - sheet_amount} шт"]
                 continue
-            
-            # Отримуємо розміри з даних таблиці
+
             if isinstance(sheet_art_data, dict) and 'sizes' in sheet_art_data:
                 sheet_sizes_raw = sheet_art_data['sizes']
             else:
-                # Старий формат (тільки sizes)
                 sheet_sizes_raw = sheet_art_data
-            
-            # Нормалізуємо ключі розмірів для правильного порівняння
-            # Створюємо новий dict з нормалізованими ключами
-            sheet_sizes = {}
-            for size_key, qty in sheet_sizes_raw.items():
-                if size_key == '':
-                    # Пропускаємо порожній розмір
-                    continue
-                # Очищаємо та нормалізуємо розмір
-                size_key_clean = str(size_key).strip()
-                normalized_key = normalize_size(size_key_clean)
-                if normalized_key:  # Перевіряємо, що нормалізація дала результат
-                    if normalized_key in sheet_sizes:
-                        sheet_sizes[normalized_key] += qty
-                    else:
-                        sheet_sizes[normalized_key] = qty
-            
-            # Також нормалізуємо ключі в file_sizes для порівняння
-            file_sizes_normalized = {}
-            for size_key, qty in file_sizes.items():
-                if size_key == '':
-                    # Пропускаємо порожній розмір
-                    continue
-                # Очищаємо та нормалізуємо розмір
-                size_key_clean = str(size_key).strip()
-                normalized_key = normalize_size(size_key_clean)
-                if normalized_key:  # Перевіряємо, що нормалізація дала результат
-                    if normalized_key in file_sizes_normalized:
-                        file_sizes_normalized[normalized_key] += qty
-                    else:
-                        file_sizes_normalized[normalized_key] = qty
-            
-            # ДІАГНОСТИКА: Логуємо для діагностики проблеми
-            import logging
-            logging.info(f"[DEBUG] Артикул: {original_art}")
-            logging.info(f"[DEBUG] Розміри з файлу (оригінальні): {file_sizes}")
-            logging.info(f"[DEBUG] Розміри з файлу (нормалізовані): {file_sizes_normalized}")
-            logging.info(f"[DEBUG] Розміри з таблиці (оригінальні): {sheet_sizes_raw}")
-            logging.info(f"[DEBUG] Розміри з таблиці (нормалізовані): {sheet_sizes}")
-            
-            # Для товарів без розмірів (як шапки) - sheet_sizes може бути порожнім dict()
-            # Це означає, що артикул існує, але не має розмірів
-            
-            # Порівнюємо розміри з кількістю
-            missing_sizes_list = []  # Розміри, яких немає або не вистачає
-            extra_sizes_list = []    # Розміри, яких більше ніж потрібно
-            
-            # Перевіряємо всі розміри з таблиці
-            for size, sheet_qty in sheet_sizes.items():
-                file_qty = file_sizes_normalized.get(size, 0)
-                if file_qty < sheet_qty:
-                    # Недостача: в таблиці більше, ніж в файлі
-                    diff = sheet_qty - file_qty
-                    if diff > 0:
-                        if diff == 1:
-                            missing_sizes_list.append(size)
-                        else:
-                            missing_sizes_list.append(f"{size} (потрібно ще {diff})")
-            
-            # Перевіряємо всі розміри з файлу
-            for size, file_qty in file_sizes_normalized.items():
+
+            sheet_sizes = _normalize_size_qty_map(sheet_sizes_raw)
+            file_sizes = _normalize_size_qty_map(data_info.get('sizes') or {})
+
+            missing_list = []
+            extra_list = []
+            all_sizes = set(sheet_sizes) | set(file_sizes)
+            for size in all_sizes:
                 sheet_qty = sheet_sizes.get(size, 0)
-                logging.info(f"[DEBUG] Порівняння розміру '{size}': файл={file_qty}, таблиця={sheet_qty}")
-                if sheet_qty == 0:
-                    # Надлишок: розмір є в файлі, але відсутній в таблиці
-                    logging.info(f"[DEBUG] Розмір '{size}' відсутній в таблиці - додаємо до extra")
-                    if file_qty == 1:
-                        extra_sizes_list.append(size)
-                    else:
-                        extra_sizes_list.append(f"{size} ({file_qty} шт)")
+                file_qty = file_sizes.get(size, 0)
+                if file_qty < sheet_qty:
+                    missing_list.append(_format_qty_diff(size, sheet_qty - file_qty, 'missing'))
                 elif file_qty > sheet_qty:
-                    # Надлишок: в файлі більше, ніж в таблиці
-                    diff = file_qty - sheet_qty
-                    logging.info(f"[DEBUG] Розмір '{size}': в файлі більше на {diff} - додаємо до extra")
-                    if diff > 0:
-                        if diff == 1:
-                            extra_sizes_list.append(size)
-                        else:
-                            extra_sizes_list.append(f"{size} (більше на {diff})")
-                elif file_qty == sheet_qty:
-                    logging.info(f"[DEBUG] Розмір '{size}': співпадає (файл={file_qty}, таблиця={sheet_qty})")
-                else:
-                    logging.info(f"[DEBUG] Розмір '{size}': в таблиці більше (файл={file_qty}, таблиця={sheet_qty})")
-            
-            # Перевіряємо, чи всі розміри співпадають
-            all_match = True
-            # Перевіряємо, чи всі розміри з таблиці є в файлі з правильною кількістю
-            for size, sheet_qty in sheet_sizes.items():
-                file_qty = file_sizes_normalized.get(size, 0)
-                if file_qty != sheet_qty:
-                    all_match = False
-                    logging.info(f"[DEBUG] all_match=False: розмір '{size}' не співпадає (файл={file_qty}, таблиця={sheet_qty})")
-                    break
-            # Перевіряємо, чи всі розміри з файлу є в таблиці з правильною кількістю
-            if all_match:
-                for size, file_qty in file_sizes_normalized.items():
-                    sheet_qty = sheet_sizes.get(size, 0)
-                    if file_qty != sheet_qty:
-                        all_match = False
-                        logging.info(f"[DEBUG] all_match=False: розмір '{size}' не співпадає (файл={file_qty}, таблиця={sheet_qty})")
-                        break
-            
-            logging.info(f"[DEBUG] all_match={all_match}, missing_sizes_list={missing_sizes_list}, extra_sizes_list={extra_sizes_list}")
-            
-            # Для товарів без розмірів: якщо обидва порожні - це співпадіння
-            if not file_sizes_normalized and not sheet_sizes:
-                results['matched'].append(original_art)
-            elif all_match and not missing_sizes_list and not extra_sizes_list:
-                # Всі розміри співпадають
+                    kind = 'extra_absent' if sheet_qty == 0 else 'extra_more'
+                    extra_list.append(_format_qty_diff(size, file_qty - sheet_qty, kind))
+
+            if not missing_list and not extra_list:
                 results['matched'].append(original_art)
             else:
-                # Якщо є недостача або надлишок - додаємо до відповідних категорій
-                if missing_sizes_list:
-                    results['missing_sizes'][original_art] = missing_sizes_list
-                if extra_sizes_list:
-                    results['extra_sizes'][original_art] = extra_sizes_list
-                # Якщо немає ні недостачі, ні надлишку, але all_match = False
-                # (наприклад, через порожні розміри), додаємо до matched
-                if not missing_sizes_list and not extra_sizes_list:
-                    results['matched'].append(original_art)
-        
-        # Знаходимо артикули, які є в таблицях, але немає в файлі
-        for sheet_normalized_art, sheet_art_data in all_sheet_arts.items():
-            if sheet_normalized_art not in file_arts_set:
-                # Отримуємо оригінальний артикул та розміри
-                if isinstance(sheet_art_data, dict) and 'original_art' in sheet_art_data:
-                    original_sheet_art = sheet_art_data['original_art']
-                    sheet_sizes_data = sheet_art_data.get('sizes', {})
-                    sheet_amount = sheet_art_data.get('amount', 0)
-                else:
-                    # Старий формат - використовуємо normalized як original
-                    original_sheet_art = sheet_normalized_art
-                    sheet_sizes_data = sheet_art_data
-                    sheet_amount = 0
-                
-                # Для товарів без розмірів використовуємо amount
-                if not category_has_sizes:
-                    if sheet_amount > 0:
-                        # Створюємо структуру для товарів без розмірів
-                        results['not_scanned'][original_sheet_art] = {'': sheet_amount}
-                    continue
-                
-                # Пропускаємо артикули без розмірів (якщо sizes порожній dict або містить тільки порожній ключ)
-                if not sheet_sizes_data or (len(sheet_sizes_data) == 1 and '' in sheet_sizes_data):
-                    # Артикул без розмірів - пропускаємо
-                    continue
-                
-                results['not_scanned'][original_sheet_art] = sheet_sizes_data
-    
+                if missing_list:
+                    results['missing_sizes'][original_art] = missing_list
+                if extra_list:
+                    results['extra_sizes'][original_art] = extra_list
+
+        # Невідскановані: є в таблиці категорії, немає в CSV
+        cat_has_sizes = category_has_sizes_map[category]
+        for sheet_norm_art, sheet_art_data in all_sheet_arts.items():
+            if sheet_norm_art in all_file_arts or sheet_norm_art in not_scanned_seen:
+                continue
+            not_scanned_seen.add(sheet_norm_art)
+
+            if isinstance(sheet_art_data, dict):
+                original_sheet_art = sheet_art_data.get('original_art', sheet_norm_art)
+                sheet_sizes_data = sheet_art_data.get('sizes', {})
+                sheet_amount = sheet_art_data.get('amount', 0)
+                price = sheet_art_data.get('price', '') or ''
+                photo = sheet_art_data.get('photo', '') or ''
+            else:
+                original_sheet_art = sheet_norm_art
+                sheet_sizes_data = sheet_art_data or {}
+                sheet_amount = 0
+                price = ''
+                photo = ''
+
+            if not cat_has_sizes:
+                if sheet_amount > 0:
+                    results['not_scanned'][original_sheet_art] = {
+                        'sizes': {'': sheet_amount},
+                        'price': price,
+                        'photo': photo,
+                        'category': category,
+                        'amount': sheet_amount,
+                    }
+                continue
+
+            if not sheet_sizes_data or (len(sheet_sizes_data) == 1 and '' in sheet_sizes_data):
+                continue
+
+            results['not_scanned'][original_sheet_art] = {
+                'sizes': sheet_sizes_data,
+                'price': price,
+                'photo': photo,
+                'category': category,
+                'amount': sheet_amount,
+            }
+
     return results
+
+
+def get_not_scanned_sizes(entry):
+    """Повертає dict розмірів з запису not_scanned (новий або старий формат)"""
+    if isinstance(entry, dict) and 'sizes' in entry:
+        return entry['sizes']
+    if isinstance(entry, dict):
+        return entry
+    return {}
+
+
+def filter_inventory_by_majority_category(inventory_data):
+    """
+    Якщо у файлі змішані категорії — залишає лише товари з категорії-більшості.
+    Меншість ігнорується (помилковий скан іншої категорії).
+
+    Повертає:
+      filtered_data, main_categories, ignored_arts, category_count
+    main_categories — список категорій для основних артикулів
+      (для префіксів типу Об це може бути [shoes, wintershoes])
+    """
+    if not inventory_data:
+        return {}, [], [], {}
+
+    # Рахуємо по першій (основній) категорії кожного артикулу
+    category_count = {}
+    art_primary = {}
+    for normalized_art, data_info in inventory_data.items():
+        categories = get_category_by_prefix(data_info.get('original_art'))
+        if not categories:
+            continue
+        primary = categories[0]
+        art_primary[normalized_art] = primary
+        category_count[primary] = category_count.get(primary, 0) + 1
+
+    if not category_count:
+        return inventory_data, [], [], {}
+
+    # Категорія з найбільшою кількістю товарів
+    main_primary = max(category_count, key=category_count.get)
+
+    filtered = {}
+    ignored_arts = []
+    for normalized_art, data_info in inventory_data.items():
+        categories = get_category_by_prefix(data_info.get('original_art')) or []
+        primary = art_primary.get(normalized_art)
+        # Залишаємо, якщо основна категорія = більшість,
+        # або артикул належить до тієї ж «групи» (напр. Ob -> shoes+wintershoes)
+        if primary == main_primary or main_primary in categories:
+            filtered[normalized_art] = data_info
+        else:
+            ignored_arts.append(data_info.get('original_art', normalized_art))
+
+    # Усі категорії, які реально лишилися у відфільтрованих товарах
+    main_categories = []
+    seen = set()
+    for data_info in filtered.values():
+        for cat in (get_category_by_prefix(data_info.get('original_art')) or []):
+            if cat not in seen:
+                seen.add(cat)
+                main_categories.append(cat)
+
+    # Якщо з якоїсь причини все відфільтрувалось — повертаємо як було
+    if not filtered:
+        return inventory_data, main_categories or [main_primary], [], category_count
+
+    return filtered, main_categories, ignored_arts, category_count
